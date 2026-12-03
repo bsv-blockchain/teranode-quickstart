@@ -22,6 +22,7 @@ cd "$REPO_ROOT"
 
 source "${REPO_ROOT}/lib/colors.sh"
 source "${REPO_ROOT}/lib/github_release.sh"
+source "${REPO_ROOT}/lib/conflict_wal.sh"
 
 if [ ! -f .env ]; then
     echo_error ".env not found. Run ./setup.sh first."
@@ -75,9 +76,29 @@ if versions_equal "$CURRENT" "$TARGET"; then
     exit 0
 fi
 
+# Builds before v0.16.1-beta-5 write conflict intents without a recovery
+# checklist, and v0.16.1-beta-5 and later refuse them (lib/conflict_wal.sh).
+WAL_CHECK=0
+if needs_conflict_wal_check "$CURRENT" "$TARGET"; then
+    WAL_CHECK=1
+fi
+
 if [ "$CHECK" -eq 1 ]; then
+    if [ "$WAL_CHECK" -eq 1 ]; then
+        echo_info "$CURRENT may leave a conflict intent $TARGET refuses: the update will first check the conflict WAL is empty (block assembly stopped, Aerospike up)."
+    fi
     echo_info "--check: not modifying .env or pulling images."
     exit 0
+fi
+
+# The WAL has to be read empty with block assembly stopped. This is
+# update.sh's one Docker call, and it only reads. --yes answers the prompt
+# below; it does not skip this.
+if [ "$WAL_CHECK" -eq 1 ]; then
+    echo_info "$CURRENT may leave a conflict intent $TARGET refuses: checking the conflict WAL is empty..."
+    if ! check_conflict_wal; then
+        exit 1
+    fi
 fi
 
 if [ "$AUTO_YES" -ne 1 ]; then
