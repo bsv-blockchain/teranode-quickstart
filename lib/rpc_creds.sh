@@ -34,7 +34,7 @@ ensure_rpc_credentials() {
         local pass
         pass=$(gen_secret 16)
         if [ -z "$pass" ]; then
-            echo "Could not generate rpc_pass (neither openssl nor xxd worked)." >&2
+            echo "Could not generate rpc_pass (neither openssl nor od worked)." >&2
             return 1
         fi
         "${lib_dir}/env_writer.sh" "$env_file" rpc_pass "$pass" || return 1

@@ -5,11 +5,21 @@
 #   the last line of the form [whitespace][export ]KEY=VALUE. Drops surrounding
 #   quotes, an unquoted " #comment", a trailing CR and surrounding whitespace.
 #   Prints nothing when the key is absent or blank.
-#   Sourced by setup.sh, lib/admin_key.sh and lib/rpc_creds.sh.
+#   Sourced by setup.sh, lib/admin_key.sh, lib/rpc_creds.sh and lib/mem_limits.sh.
+#
+# env_has <env_file> <key>
+#   Succeeds when <key> is assigned at all, blank included, on the same lines
+#   env_value reads and env_writer.sh rewrites.
+
+ENV_KEY_LINE_PREFIX='^[[:space:]]*(export[[:space:]]+)?'
+
+env_has() {
+    grep -qE "${ENV_KEY_LINE_PREFIX}$2=" "$1" 2>/dev/null
+}
 
 env_value() {
     local line raw v
-    line=$(grep -E "^[[:space:]]*(export[[:space:]]+)?$2=" "$1" 2>/dev/null | tail -1 || true)
+    line=$(grep -E "${ENV_KEY_LINE_PREFIX}$2=" "$1" 2>/dev/null | tail -1 || true)
     [ -n "$line" ] || return 0
     raw="${line#*=}"
     raw="${raw%$'\r'}"

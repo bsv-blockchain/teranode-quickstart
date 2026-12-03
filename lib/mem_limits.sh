@@ -111,8 +111,8 @@ compute_mem_limits() {
 
 # write_mem_limits <env_file> <network> <total_gb> [--only-missing]
 # Writes computed limits into <env_file> via env_writer.sh.
-# --only-missing: skip keys already present (update.sh path — never clobber
-# user tuning).
+# --only-missing: skip keys already assigned, `export`/indented lines included
+# (update.sh path — never clobber user tuning).
 write_mem_limits() {
     local env_file="$1"
     local network="$2"
@@ -121,12 +121,14 @@ write_mem_limits() {
 
     local lib_dir
     lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    # shellcheck source=lib/env_value.sh
+    source "${lib_dir}/env_value.sh"
 
     local line key value
     while IFS= read -r line; do
         key="${line%%=*}"
         value="${line#*=}"
-        if [ "$only_missing" = "--only-missing" ] && grep -qE "^${key}=" "$env_file" 2>/dev/null; then
+        if [ "$only_missing" = "--only-missing" ] && env_has "$env_file" "$key"; then
             continue
         fi
         "${lib_dir}/env_writer.sh" "$env_file" "$key" "$value"

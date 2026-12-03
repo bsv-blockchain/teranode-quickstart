@@ -8,5 +8,5 @@
 
 gen_secret() {
     local bytes="${1:-16}"
-    openssl rand -hex "$bytes" 2>/dev/null || head -c "$bytes" /dev/urandom | xxd -p | tr -d '\n'
+    openssl rand -hex "$bytes" 2>/dev/null || od -An -N "$bytes" -tx1 /dev/urandom | tr -d ' \n'
 }
