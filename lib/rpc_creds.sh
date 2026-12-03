@@ -8,39 +8,37 @@
 #
 # ensure_rpc_credentials <env_file>
 #   Fills rpc_user (teranode, as setup.sh does) and rpc_pass (gen_secret) when
-#   missing or blank, each on its own. Never replaces a value that is already
-#   set. Never prints the password. Returns non-zero when a value cannot be
-#   generated or written, so the caller decides whether that is fatal.
+#   the value .env loads (the last assignment, see lib/env_value.sh) is missing
+#   or blank, each on its own. Never replaces a value that is in effect. Never
+#   prints the password. Returns non-zero when a value cannot be generated or
+#   written, so the caller decides whether that is fatal.
 #   Sourced by start.sh.
 
-# Values of every <key>= line, quotes and whitespace stripped, run together.
-# Empty only when every line is blank: env_writer.sh rewrites all of them, so a
-# value set on a later line (after a blank one copied from .env.example) must
-# count as set.
-_rpc_env_value() {
-    grep -E "^$2=" "$1" 2>/dev/null | cut -d= -f2- | tr -d "[:space:]\"'" || true
-}
+# shellcheck source=lib/env_value.sh
+source "$(dirname "${BASH_SOURCE[0]}")/env_value.sh"
+# shellcheck source=lib/secret.sh
+source "$(dirname "${BASH_SOURCE[0]}")/secret.sh"
 
 ensure_rpc_credentials() {
     local env_file="$1"
     local lib_dir
     lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    # shellcheck source=lib/secret.sh
-    source "${lib_dir}/secret.sh"
 
-    if [ -z "$(_rpc_env_value "$env_file" rpc_user)" ]; then
+    if [ -z "$(env_value "$env_file" rpc_user)" ]; then
         "${lib_dir}/env_writer.sh" "$env_file" rpc_user teranode || return 1
+        [ "$(env_value "$env_file" rpc_user)" = teranode ] || return 1
         echo "Set rpc_user=teranode in ${env_file} (was blank)."
     fi
 
-    if [ -z "$(_rpc_env_value "$env_file" rpc_pass)" ]; then
+    if [ -z "$(env_value "$env_file" rpc_pass)" ]; then
         local pass
-        pass=$(gen_secret)
+        pass=$(gen_secret 16)
         if [ -z "$pass" ]; then
             echo "Could not generate rpc_pass (neither openssl nor xxd worked)." >&2
             return 1
         fi
         "${lib_dir}/env_writer.sh" "$env_file" rpc_pass "$pass" || return 1
+        [ "$(env_value "$env_file" rpc_pass)" = "$pass" ] || return 1
         echo "Generated rpc_pass in ${env_file} (was blank)."
     fi
 }

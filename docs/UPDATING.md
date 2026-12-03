@@ -23,7 +23,9 @@ Newer Teranode releases refuse to start Blockchain without
 `grpc_admin_api_key`, and every other service needs the same value to call it.
 `./start.sh` generates one into `.env` when it is missing or blank, so an older
 `.env` needs no manual step: run `./update.sh` then `./start.sh` as usual. It
-never replaces a value you already set. If you rotate the key, run `./start.sh`
+never replaces a key in effect. As with bash and compose, the last
+`grpc_admin_api_key=` line in `.env` (`export` or indented included) is the one
+that counts. If you rotate the key, run `./start.sh`
 so every service restarts with the new value; a service left on the old key
 fails its readiness check.
 
@@ -32,7 +34,8 @@ fails its readiness check.
 Teranode has no default RPC credentials: with `rpc_user`/`rpc_pass` blank,
 JSON-RPC rejects every request. `setup.sh` always writes both. `./start.sh`
 fills in either one when it is missing or blank, `rpc_user=teranode` and a
-random `rpc_pass`, and never replaces a value you set. Read the password from
+random `rpc_pass`, and never replaces a value in effect: the last assignment
+of each key in `.env`, as bash and compose read it. Read the password from
 `.env`.
 
 ## Upgrading from v0.16.0 or an early v0.16.1 beta

@@ -6,24 +6,29 @@
 # value to call it. env_file: .env passes it to all Teranode containers.
 #
 # ensure_admin_api_key <env_file>
-#   Generates a random key when grpc_admin_api_key is missing or blank.
-#   Never replaces a value that is already set, so an operator-chosen key or
-#   one written by an earlier run survives. Returns non-zero when the key
+#   Generates a random key when the grpc_admin_api_key that .env loads (the
+#   last assignment, see lib/env_value.sh) is missing or blank.
+#   Never replaces a key that is in effect, so an operator-chosen key or one
+#   written by an earlier run survives. Returns non-zero when the key
 #   cannot be written, so each caller decides whether that is fatal.
 #   Sourced by setup.sh and start.sh.
 
+# shellcheck source=lib/env_value.sh
+source "$(dirname "${BASH_SOURCE[0]}")/env_value.sh"
+# shellcheck source=lib/secret.sh
+source "$(dirname "${BASH_SOURCE[0]}")/secret.sh"
+
 ensure_admin_api_key() {
     local env_file="$1"
-    local current
-
-    current=$(grep -E '^grpc_admin_api_key=' "$env_file" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '[:space:]' || true)
-    if [ -n "$current" ]; then
+    if [ -n "$(env_value "$env_file" grpc_admin_api_key)" ]; then
         return 0
     fi
 
     local lib_dir key
     lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    key=$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | xxd -p -c 64)
+    key=$(gen_secret 32)
+    [ -n "$key" ] || return 1
     "${lib_dir}/env_writer.sh" "$env_file" grpc_admin_api_key "$key" || return 1
+    [ "$(env_value "$env_file" grpc_admin_api_key)" = "$key" ] || return 1
     echo "Generated grpc_admin_api_key in ${env_file}."
 }
