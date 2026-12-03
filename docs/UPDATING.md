@@ -15,7 +15,7 @@
 4. On confirm, `lib/env_writer.sh` rewrites only the `TERANODE_VERSION=` line in `.env`.
 5. Prints next-step hint: run `./start.sh` to pull the new image and recreate the changed Teranode services. Data volumes persist; A node stopped in `IDLE` is moved to `CATCHINGBLOCKS` (`RUNNING` on v0.15.x) and promotes itself to `RUNNING` once caught up; a persisted `CATCHINGBLOCKS` or `RUNNING` state is resumed as-is.
 
-`update.sh` never changes Docker state — it only bumps `.env`. This keeps the version pin and the rollout as separate steps; you can `--check` or pin a tag without touching the running stack. The exception is a read-only check of the conflict WAL when you leave v0.16.0; see [Upgrading from v0.16.0](#upgrading-from-v0160).
+`update.sh` never changes Docker state — it only bumps `.env`. This keeps the version pin and the rollout as separate steps; you can `--check` or pin a tag without touching the running stack. The exception is a read-only check of the conflict WAL when you leave v0.16.0 or a v0.16.1 beta before beta-5; see [Upgrading from v0.16.0 or an early v0.16.1 beta](#upgrading-from-v0160-or-an-early-v0161-beta).
 
 ## Admin API key
 
@@ -35,17 +35,20 @@ fills in either one when it is missing or blank, `rpc_user=teranode` and a
 random `rpc_pass`, and never replaces a value you set. Read the password from
 `.env`.
 
-## Upgrading from v0.16.0
+## Upgrading from v0.16.0 or an early v0.16.1 beta
 
 Read [Before you upgrade](https://github.com/bsv-blockchain/teranode/releases/tag/v0.16.1#before-you-upgrade)
-in the v0.16.1 release notes first. A conflict intent v0.16.0 left in the
-conflict WAL keeps block assembly from starting on v0.16.1, so the WAL has to be
-empty before the new image runs, read after block assembly has stopped.
+in the v0.16.1 release notes first. v0.16.0-beta-1 through v0.16.0,
+v0.16.1-beta-1 to beta-4 and v0.16.1-beta-txmeta-1/2 write conflict intents
+without a recovery checklist. v0.16.1-beta-5 and later, v0.16.1 included,
+refuse such an intent and block assembly does not start. So the conflict WAL has
+to be empty before the new image runs, read after block assembly has stopped.
 
-`update.sh` checks this for you. When `.env` is on v0.16.0 (stable or a beta)
-and the target is v0.16.1 or later, it reads the WAL before it writes `.env`,
-with one read-only `docker exec aerospike asinfo`. It needs block assembly
-stopped and Aerospike up:
+`update.sh` checks this for you. When `.env` is on one of those builds, or on a
+tag it doesn't recognise (unset included), and the target is v0.16.1-beta-5 or
+later, it reads the WAL before it writes `.env`, with one read-only
+`docker exec aerospike asinfo`. It needs block assembly stopped and Aerospike
+up:
 
 ```bash
 docker stop blockassembly      # not ./stop.sh: that stops Aerospike too

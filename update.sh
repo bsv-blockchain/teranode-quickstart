@@ -76,24 +76,26 @@ if versions_equal "$CURRENT" "$TARGET"; then
     exit 0
 fi
 
-LEAVES_V0160=0
-if leaves_v0160 "$CURRENT" "$TARGET"; then
-    LEAVES_V0160=1
+# Builds before v0.16.1-beta-5 write conflict intents without a recovery
+# checklist, and v0.16.1-beta-5 and later refuse them (lib/conflict_wal.sh).
+WAL_CHECK=0
+if needs_conflict_wal_check "$CURRENT" "$TARGET"; then
+    WAL_CHECK=1
 fi
 
 if [ "$CHECK" -eq 1 ]; then
-    if [ "$LEAVES_V0160" -eq 1 ]; then
-        echo_info "Leaving v0.16.0: the update will first check the conflict WAL is empty (block assembly stopped, Aerospike up)."
+    if [ "$WAL_CHECK" -eq 1 ]; then
+        echo_info "$CURRENT may leave a conflict intent $TARGET refuses: the update will first check the conflict WAL is empty (block assembly stopped, Aerospike up)."
     fi
     echo_info "--check: not modifying .env or pulling images."
     exit 0
 fi
 
-# Leaving v0.16.0 needs an empty conflict WAL, read with block assembly
-# stopped. This is update.sh's one Docker call, and it only reads. --yes
-# answers the prompt below; it does not skip this.
-if [ "$LEAVES_V0160" -eq 1 ]; then
-    echo_info "Leaving v0.16.0: checking the conflict WAL is empty..."
+# The WAL has to be read empty with block assembly stopped. This is
+# update.sh's one Docker call, and it only reads. --yes answers the prompt
+# below; it does not skip this.
+if [ "$WAL_CHECK" -eq 1 ]; then
+    echo_info "$CURRENT may leave a conflict intent $TARGET refuses: checking the conflict WAL is empty..."
     if ! check_conflict_wal; then
         exit 1
     fi
