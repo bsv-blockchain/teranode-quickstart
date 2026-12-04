@@ -16,7 +16,7 @@ cd teranode-quickstart
 ./cli.sh getfsmstate      # teranode-cli for FSM / seeder / etc.
 ```
 
-To stop: `./stop.sh`. To tail logs: `./logs.sh blockchain`. To upgrade Teranode: `./update.sh`.
+To stop: `./stop.sh`. Stopping Aerospike can take up to a few minutes while it flushes to disk; don't kill it, or the next start may need a full device scan. To tail logs: `./logs.sh blockchain`. To upgrade Teranode: `./update.sh`.
 
 Read [docs/NETWORKS.md](docs/NETWORKS.md) before deciding which network to run.
 
