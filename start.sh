@@ -17,15 +17,16 @@ fi
 # runs behind the `aerospike` compose profile), and refuse to start on a
 # store whose data isn't the data on disk. See lib/utxo_store.sh.
 source "${REPO_ROOT}/lib/utxo_store.sh"
-if ! ensure_utxo_store_env .env; then
+if ! UTXO_STORE_SELECTED=$(detect_utxo_store .env); then
     echo_error "Fix the UTXO store settings in .env (or re-run ./setup.sh), then ./start.sh."
     exit 1
 fi
-UTXO_STORE_SELECTED=$(detect_utxo_store .env)
+# Check the data before touching .env, so a refused start leaves it as it was.
 if ! check_store_matches_data "$UTXO_STORE_SELECTED"; then
-    echo_error "Not starting."
+    echo_error "Not starting. .env is unchanged."
     exit 1
 fi
+ensure_utxo_store_env .env || exit 1
 if [ "$UTXO_STORE_SELECTED" = "utxoset" ]; then
     check_utxoset_connections .env
 fi

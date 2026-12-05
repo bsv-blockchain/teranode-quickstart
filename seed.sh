@@ -29,11 +29,15 @@ source "${REPO_ROOT}/lib/colors.sh"
 source "${REPO_ROOT}/lib/utxo_store.sh"
 
 if [ -f .env ]; then
-    if ! ensure_utxo_store_env .env; then
+    if ! UTXO_STORE_SELECTED=$(detect_utxo_store .env); then
         echo_error "Fix the UTXO store settings in .env (or re-run ./setup.sh), then re-run."
         exit 1
     fi
-    UTXO_STORE_SELECTED=$(detect_utxo_store .env)
+    if ! check_store_matches_data "$UTXO_STORE_SELECTED"; then
+        echo_error "Not seeding. .env is unchanged."
+        exit 1
+    fi
+    ensure_utxo_store_env .env || exit 1
 else
     UTXO_STORE_SELECTED=aerospike
 fi
