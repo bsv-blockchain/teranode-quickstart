@@ -87,7 +87,7 @@ Either path requires editing `compose/docker-services.yml` and the Aerospike con
 
 The choice lives in `.env` as `UTXO_STORE`. `./start.sh` keeps `COMPOSE_PROFILES` in step with it: `aerospike` for Aerospike, plus `aerospike-monitoring` (the Aerospike exporter) when `monitoring` is on. Disk and RAM guidance is the same for both stores.
 
-**Switching stores is a reseed, not a migration.** Nothing converts one store's data into the other's. `setup.sh`, `start.sh` and `update.sh` refuse to run a store against the other store's data; see [docs/UPDATING.md, "Switching UTXO store"](docs/UPDATING.md#switching-utxo-store) for the steps and the cost.
+**Switching stores is a reseed, not a migration.** Nothing converts one store's data into the other's. `setup.sh`, `start.sh`, `update.sh` and `seed.sh` refuse to run a store against the other store's data, and leave `.env` as it was; see [docs/UPDATING.md, "Switching UTXO store"](docs/UPDATING.md#switching-utxo-store) for the steps and the cost.
 
 ### PostgreSQL UTXO store (utxoset)
 

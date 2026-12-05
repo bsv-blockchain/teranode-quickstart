@@ -86,8 +86,9 @@ the old one.
 Quickstart runs either Aerospike or the PostgreSQL UTXO store (utxoset); see
 README "UTXO store: Aerospike or PostgreSQL". Switching between them is a
 **reseed, not a migration**: neither store can read the other's data, and
-nothing converts it. `./setup.sh`, `./start.sh` and `./update.sh` refuse to run
-one store against the other's data rather than switch silently.
+nothing converts it. `./setup.sh`, `./start.sh`, `./update.sh` and `./seed.sh`
+refuse to run one store against the other's data rather than switch silently,
+and leave `.env` as it was.
 
 To switch:
 
