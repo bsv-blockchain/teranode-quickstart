@@ -25,6 +25,7 @@ else
 fi
 
 echo_info "docker compose down (all profiles)..."
+echo_info "This can take up to 5 minutes while Aerospike flushes its write buffers to disk."
 # Include all known profiles so services like `seeder`, `peer`, `legacy`,
 # `monitoring`, `blockpersister`, `asset-cache` are taken down regardless
 # of which profile the last `up` used. Otherwise their containers leak

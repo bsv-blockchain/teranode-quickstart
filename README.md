@@ -192,7 +192,7 @@ Existing installs pick the setting up with `git pull && ./start.sh`, which recre
 |------------------|-------------------------------------------------------------|
 | `./setup.sh`     | Interactive first-time config. Writes `.env`.               |
 | `./start.sh`     | Bring the stack up for the configured network.              |
-| `./stop.sh`      | Graceful shutdown (FSM → IDLE unless catching up, then `docker compose down`). |
+| `./stop.sh`      | Graceful shutdown (FSM → IDLE unless catching up, then `docker compose down`). Can take up to 5 minutes while Aerospike flushes its write buffers. |
 | `./update.sh`    | Check GitHub for a newer Teranode release; bump `.env`; pull; restart. See below. |
 | `./cli.sh …`     | Run `teranode-cli` inside the blockchain container (FSM state, seeder, admin). Ex: `./cli.sh getfsmstate` |
 | `./rpc.sh …`     | Call JSON-RPC at localhost:9292 (chain queries, TX submission). Ex: `./rpc.sh getblockcount` |
