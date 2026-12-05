@@ -11,8 +11,9 @@
 # directory containing the .utxo-headers + .utxo-set files instead.
 #
 # Requires:
-#   - Stack NOT running with existing state. Seeding populates Aerospike and
-#     Postgres directly; running services will conflict. Run ./clean.sh first
+#   - Stack NOT running with existing state. Seeding populates the UTXO store
+#     (Aerospike, or the utxoset database on postgres) and the blockchain
+#     store directly; running services will conflict. Run ./clean.sh first
 #     if you're reseeding into an existing volume.
 #
 # Note: snapshots are typically pruned — spent UTXOs are NOT in the seed, so
@@ -25,6 +26,21 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_ROOT"
 
 source "${REPO_ROOT}/lib/colors.sh"
+source "${REPO_ROOT}/lib/utxo_store.sh"
+
+if [ -f .env ]; then
+    if ! UTXO_STORE_SELECTED=$(detect_utxo_store .env); then
+        echo_error "Fix the UTXO store settings in .env (or re-run ./setup.sh), then re-run."
+        exit 1
+    fi
+    if ! check_store_matches_data "$UTXO_STORE_SELECTED"; then
+        echo_error "Not seeding. .env is unchanged."
+        exit 1
+    fi
+    ensure_utxo_store_env .env || exit 1
+else
+    UTXO_STORE_SELECTED=aerospike
+fi
 
 set -a
 [ -f .env ] && source .env
@@ -86,22 +102,43 @@ fi
 MOUNT_DIR="$(cd "$SOURCE" && pwd)"
 echo_info "Using seed directory: $MOUNT_DIR"
 
-echo_info "Starting seeder service + dependencies (aerospike, postgres, kafka) ..."
-SEED_DATA_PATH="$MOUNT_DIR" docker compose --profile seeding up -d seeder
+# --profile would replace COMPOSE_PROFILES from .env and drop the store's
+# profile (aerospike), so add seeding to the list instead.
+SEED_PROFILES="${COMPOSE_PROFILES:+${COMPOSE_PROFILES},}seeding"
+case "$UTXO_STORE_SELECTED" in
+    aerospike) STORE_SERVICES=(aerospike) ;;
+    *)         STORE_SERVICES=() ;;   # utxoset lives on postgres, a seeder dependency
+esac
+
+echo_info "Starting seeder service + dependencies (${STORE_SERVICES[*]:+${STORE_SERVICES[*]}, }postgres, kafka) ..."
+SEED_DATA_PATH="$MOUNT_DIR" COMPOSE_PROFILES="$SEED_PROFILES" docker compose up -d seeder "${STORE_SERVICES[@]}"
 
 echo_info "Waiting 10s for dependencies to settle ..."
 sleep 10
 
+# utxoset: only the seeder gets seeding=true. In seeding mode the store writes
+# coins with their block height and no containment or identity rows, which a
+# running node must never do, so the node keeps .env's URL without it.
+SEEDER_ENV=()
+if [ "$UTXO_STORE_SELECTED" = "utxoset" ]; then
+    case "$utxostore" in
+        *\?*) SEED_URL="${utxostore}&seeding=true" ;;
+        *)    SEED_URL="${utxostore}?seeding=true" ;;
+    esac
+    SEEDER_ENV=(-e "utxostore=${SEED_URL}")
+    echo_info "Seeding the PostgreSQL UTXO store (utxoset) in seeding mode."
+fi
+
 echo_info "Running teranode-cli seeder -inputDir /seed -hash $HASH ..."
-if docker exec seeder teranode-cli seeder -inputDir /seed -hash "$HASH"; then
+if docker exec "${SEEDER_ENV[@]}" seeder teranode-cli seeder -inputDir /seed -hash "$HASH"; then
     echo_success "Seeding completed."
 else
     echo_error "Seeding failed."
-    docker compose --profile seeding rm -fsv seeder
+    COMPOSE_PROFILES="$SEED_PROFILES" docker compose rm -fsv seeder
     exit 1
 fi
 
 echo_info "Stopping seeder ..."
-docker compose --profile seeding rm -fsv seeder
+COMPOSE_PROFILES="$SEED_PROFILES" docker compose rm -fsv seeder
 
 echo_success "Done. Run ./start.sh to bring the full stack up with the seeded data."

@@ -9,7 +9,7 @@ A Docker-based one-command setup for running a [Teranode](https://github.com/bsv
 ```bash
 git clone https://github.com/bsv-blockchain/teranode-quickstart.git
 cd teranode-quickstart
-./setup.sh       # interactive: pick network + mode, generate .env
+./setup.sh       # interactive: pick network, UTXO store + mode, generate .env
 ./start.sh       # docker compose up with the right profiles
 ./status.sh      # verify everything healthy
 ./rpc.sh getblockcount    # chain queries via JSON-RPC
@@ -29,10 +29,10 @@ Running `./setup.sh && ./start.sh` stands up:
 | Service                | Purpose                                   | Port (host)           |
 |------------------------|-------------------------------------------|-----------------------|
 | Teranode microservices | blockchain, asset, propagation, rpc, etc. | various (see below)   |
-| PostgreSQL 17          | Blockchain state & indexes                | 127.0.0.1:5432        |
+| PostgreSQL 17          | Blockchain state & indexes; the UTXO store with utxoset | 127.0.0.1:5432 |
 | Redpanda (Kafka)       | Inter-service event streaming             | 127.0.0.1:9092        |
-| Aerospike 8.1.2        | UTXO store                                | 127.0.0.1:3000        |
-| Prometheus             | Metrics                                   | 127.0.0.1:9090        |
+| Aerospike 8.1.2        | UTXO store (default; not run with utxoset) | 127.0.0.1:3000       |
+| Prometheus             | Metrics (Teranode, Postgres, Aerospike)   | 127.0.0.1:9090        |
 | Grafana                | Dashboards (Teranode + Aerospike)         | http://localhost:3005 |
 | Kafka Console          | Topic viewer with protobuf decoding       | http://localhost:8080 |
 | Nginx asset cache      | Caching reverse proxy for asset API       | 127.0.0.1:8000        |
@@ -61,7 +61,7 @@ Everything else — RPC (9292), Grafana (3005), Prometheus (9090), Kafka (9092/8
 | teratestnet  | 32 GB             | 16 GB         | 100 GB  | 8+        |
 | regtest      | 8 GB              | 4 GB          | 20 GB   | 4+        |
 
-Mainnet is memory-hungry: Aerospike holds the full UTXO set in memory and the Teranode microservices run in parallel, so 128 GB is the floor for sustained mainnet operation and 256 GB is what you actually want. Running below the recommended tier works but you'll trade sync speed, propagation latency, and headroom during block spikes.
+Mainnet is memory-hungry: the UTXO store (Aerospike's index, or Postgres' buffers and page cache with utxoset) and the Teranode microservices run in parallel, so 128 GB is the floor for sustained mainnet operation and 256 GB is what you actually want. Running below the recommended tier works but you'll trade sync speed, propagation latency, and headroom during block spikes.
 
 SSD storage is strongly recommended everywhere — HDDs will bottleneck Aerospike and Postgres.
 
@@ -75,6 +75,39 @@ Quickstart ships **Community Edition only** with a single 640 GB UTXO file. Main
 - Switch to Aerospike Enterprise Edition (paid license + multi-TB UTXO).
 
 Either path requires editing `compose/docker-services.yml` and the Aerospike config; this quickstart isn't opinionated about which to choose. Most operators won't need to touch this for some time.
+
+## UTXO store: Aerospike or PostgreSQL
+
+`./setup.sh` asks which UTXO store to run; `./setup.sh --utxo-store <aerospike|utxoset>` answers that question without the prompt.
+
+| Store | `UTXO_STORE` | Runs | Notes |
+|-------|--------------|------|-------|
+| Aerospike (default) | `aerospike` | the `aerospike` container (`aerospike` compose profile) | Upstream's `docker.m` URL; `.env` sets no `utxostore`. |
+| PostgreSQL UTXO store (utxoset) | `utxoset` | a `utxoset` database on the existing `postgres` container | `.env` sets `utxostore=utxoset://…`. No Aerospike container. |
+
+The choice lives in `.env` as `UTXO_STORE`. `./start.sh` keeps `COMPOSE_PROFILES` in step with it: `aerospike` for Aerospike, plus `aerospike-monitoring` (the Aerospike exporter) when `monitoring` is on. Disk and RAM guidance is the same for both stores.
+
+**Switching stores is a reseed, not a migration.** Nothing converts one store's data into the other's. `setup.sh`, `start.sh`, `update.sh` and `seed.sh` refuse to run a store against the other store's data, and leave `.env` as it was; see [docs/UPDATING.md, "Switching UTXO store"](docs/UPDATING.md#switching-utxo-store) for the steps and the cost.
+
+### PostgreSQL UTXO store (utxoset)
+
+utxoset keeps the UTXO set in its own database, `utxoset`, next to the blockchain store's `teranode` database on the same Postgres container. `setup.sh` writes the following for it, sized to the Docker host's RAM:
+
+- `utxostore=utxoset://teranode:teranode@postgres:5432/utxoset?pool_max_conns=32`. Each Teranode process opens its own pool, so Postgres' `max_connections` is sized to match: 11 processes × 32, plus 60 for the blockchain store's pool and admin connections. `start.sh` warns if you raise one without the other.
+- `MEM_LIMIT_POSTGRES` (half of RAM, in the same `MEM_LIMIT_*` scheme as the Teranode services), `POSTGRES_SHM_SIZE`, and `POSTGRES_SETTINGS`: `shared_buffers`, `effective_cache_size`, `work_mem`, WAL and checkpoint settings and the rest, passed to Postgres as `-c` flags. [`lib/postgres_tuning.sh`](lib/postgres_tuning.sh) gives the reason for each value. Re-run `./setup.sh` after a RAM change, or edit `.env` and run `./start.sh`.
+- `utxostore_skipTxBodyBelowCheckpoint=true`, explained below.
+
+On an Aerospike install none of these are written and Postgres runs on its defaults, as before.
+
+`./seed.sh` works for both stores. With utxoset it gives the seeder alone the store URL with `seeding=true`; the node itself runs on `.env`'s URL, which never carries it.
+
+The `postgres-exporter` (monitoring profile) feeds Prometheus for both stores. `./pg-tune.sh` works as it does on Aerospike installs, and its `status` also shows the `utxoset` database's size.
+
+#### Old transactions and the asset API
+
+utxoset installs run with `utxostore_skipTxBodyBelowCheckpoint=true`. For transactions mined at or below the highest hardcoded checkpoint, the store keeps the coins but not the raw transaction. That removes most of an initial sync's write volume. Coins and spends are unaffected.
+
+What it costs: the asset API can't return those old transactions from the store. `GET /tx/:hash`, and `/utxos/:hash/json` for an old transaction, need either the archival profile (`blockpersister` in `COMPOSE_PROFILES`; `./setup.sh` asks) or an external source such as a block explorer. Nothing is backfilled: turning the setting off later only affects transactions written from then on, and the only way to get the skipped bodies into the store is to resync those heights.
 
 ## Seeding
 
@@ -108,9 +141,11 @@ directly:
 
 Snapshots are typically pruned — spent UTXOs are not included. For full historical TX data, skip seeding and let the node sync from scratch.
 
+Seeding works the same for both UTXO stores; `./seed.sh` starts the selected one.
+
 ## Pruning and archival
 
-By default, Teranode prunes spent outputs from the UTXO store **after 288 blocks** (~48 hours). This is the recommended setting and keeps Aerospike's memory + disk footprint bounded. **Do not raise the pruning depth** unless you have a specific reason — every extra block you retain grows Aerospike proportionally, and mainnet's UTXO churn is high.
+By default, Teranode prunes spent outputs from the UTXO store **after 288 blocks** (~48 hours). This is the recommended setting and keeps the UTXO store's memory + disk footprint bounded. **Do not raise the pruning depth** unless you have a specific reason — every extra block you retain grows the UTXO store proportionally, and mainnet's UTXO churn is high.
 
 If you need the full historical block data (indexers, explorers, chain analysis), enable the optional **blockpersister** service by adding `blockpersister` to `COMPOSE_PROFILES` in `.env` (e.g. `COMPOSE_PROFILES=legacy,p2p,blockpersister`). It writes raw block data to disk and runs in parallel with the pruner — pruning behaviour is unchanged, you just gain a durable archive.
 
@@ -190,7 +225,7 @@ Existing installs pick the setting up with `git pull && ./start.sh`, which recre
 
 | Script           | Purpose                                                     |
 |------------------|-------------------------------------------------------------|
-| `./setup.sh`     | Interactive first-time config. Writes `.env`.               |
+| `./setup.sh`     | Interactive first-time config. Writes `.env`. `--utxo-store <aerospike\|utxoset>` picks the UTXO store without the prompt. |
 | `./start.sh`     | Bring the stack up for the configured network.              |
 | `./stop.sh`      | Graceful shutdown (FSM → IDLE unless catching up, then `docker compose down`). |
 | `./update.sh`    | Check GitHub for a newer Teranode release; bump `.env`; pull; restart. See below. |
@@ -270,18 +305,21 @@ teranode-quickstart/
 ├── docker-compose.yml             # root compose, uses ${TERANODE_VERSION} from .env
 ├── compose/
 │   ├── docker-teranode.yml        # Teranode microservice definitions
-│   └── docker-services.yml        # postgres, kafka, aerospike, monitoring, asset-cache
+│   └── docker-services.yml        # postgres, kafka, aerospike, monitoring (+ exporters), asset-cache
 ├── config/
 │   ├── aerospike.conf
 │   ├── prometheus.yml / grafana_datasource.yaml / grafana_dashboards/
 │   ├── kafka-console-config.yml / protos/
 │   ├── asset-cache-nginx.conf
+│   ├── postgres-entrypoint.sh     # init SQL, utxoset database, POSTGRES_SETTINGS -> -c flags
 │   └── entrypoint.sh / wait.sh
 ├── lib/
 │   ├── colors.sh                  # shell UI helpers
 │   ├── check_requirements.sh      # Docker/Compose/RAM/disk/ports preflight
 │   ├── github_release.sh          # GitHub Releases API helpers
 │   ├── env_writer.sh              # idempotent KEY=VALUE upsert
+│   ├── utxo_store.sh              # UTXO store selection, profiles, switch guards
+│   ├── postgres_tuning.sh         # Postgres sizing for utxoset (each value explained)
 │   ├── fsm.sh                     # FSM state management
 │   └── reachability.sh            # post-start public-URL + P2P probe
 └── docs/
@@ -310,6 +348,7 @@ For remote RPC access: put an authenticated reverse proxy in front of 9292 on an
 - **`docker compose` fails with "services.blockchain refers to undefined volume teranode-data"** — you ran `docker compose` without this repo's root `docker-compose.yml`. Make sure you're in the repo root when invoking `start.sh`.
 - **FSM stuck in `IDLE`** — `./cli.sh setfsmstate --fsmstate CATCHINGBLOCKS` manually (`RUNNING` on v0.15.x, which has no `IDLE` → `CATCHINGBLOCKS` transition). `start.sh` does this once the blockchain container is healthy; rerun it if that step timed out. From `CATCHINGBLOCKS` the node moves to `RUNNING` on its own once catchup completes.
 - **Aerospike fails with "device full" / "out of space"** — UTXO has outgrown the 640 GB CE cap. See the Aerospike subsection in Prerequisites for capacity-expansion options.
+- **`start.sh` refuses: ".env selects … but this install holds … data"** — `UTXO_STORE` in `.env` no longer matches the store whose data is on disk (usually a hand edit). Put `.env` back, or switch properly: [docs/UPDATING.md, "Switching UTXO store"](docs/UPDATING.md#switching-utxo-store).
 - **Grafana shows "No data"** — Prometheus needs ~1 minute to scrape the first datapoints. If still empty, check `http://localhost:9090/targets`.
 - **Port X already in use** — another process holds the port. `lsof -i :X` to find it. Edit `HOST_IP` or remap in `docker-compose.yml`.
 - **Mainnet sync stuck** — check the [upstream release notes](https://github.com/bsv-blockchain/teranode/releases) for known issues; if nothing fits, open an issue at the upstream repo.
