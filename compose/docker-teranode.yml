@@ -35,10 +35,17 @@ services:
       <<: *teranode-env
       # Only blockchain waits on the data layer; downstream Teranode services
       # gate on `blockchain healthy` via depends_on, so by the time they start
-      # aerospike + postgres + kafka are already ready.
-      USE_LOCAL_AEROSPIKE: "true"
+      # the UTXO store + postgres + kafka are already ready. Aerospike only
+      # runs when it is the selected store (setup.sh writes
+      # USE_LOCAL_AEROSPIKE=false for utxoset).
+      USE_LOCAL_AEROSPIKE: ${USE_LOCAL_AEROSPIKE:-true}
       USE_LOCAL_POSTGRES: "true"
       USE_LOCAL_KAFKA: "true"
+    depends_on:
+      # Healthy means accepting connections, and with UTXO_STORE=utxoset that
+      # the utxoset database exists.
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO /dev/null --tries=1 --timeout=5 http://localhost:8000/health || [ $? = 8 ]"]
       interval: 5s
@@ -246,9 +253,13 @@ services:
       - ../config/entrypoint.sh:/app/entrypoint.sh
       - teranode-data:/app/data
       - ${SEED_DATA_PATH:-./}:/seed:ro
+    # seed.sh starts the selected UTXO store (aerospike, or postgres for
+    # utxoset) alongside; aerospike can't be listed here, because compose
+    # refuses a dependency on a service whose profile is off.
     depends_on:
-      - aerospike
-      - postgres
-      - kafka-shared
+      postgres:
+        condition: service_healthy
+      kafka-shared:
+        condition: service_started
     profiles:
       - seeding

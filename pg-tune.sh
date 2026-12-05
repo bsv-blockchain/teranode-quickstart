@@ -166,9 +166,15 @@ cmd_status() {
   local db_size wal_size connections active
   db_size=$(psql_run -c "SELECT pg_size_pretty(pg_database_size('teranode'));" 2>/dev/null)
   wal_size=$(psql_run -c "SELECT pg_size_pretty(SUM(size)) FROM pg_ls_waldir();" 2>/dev/null)
-  connections=$(psql_run -c "SELECT COUNT(*) FROM pg_stat_activity WHERE datname='teranode';" 2>/dev/null)
-  active=$(psql_run -c "SELECT COUNT(*) FROM pg_stat_activity WHERE datname='teranode' AND state='active';" 2>/dev/null)
+  connections=$(psql_run -c "SELECT COUNT(*) FROM pg_stat_activity WHERE datname IN ('teranode','utxoset');" 2>/dev/null)
+  active=$(psql_run -c "SELECT COUNT(*) FROM pg_stat_activity WHERE datname IN ('teranode','utxoset') AND state='active';" 2>/dev/null)
   printf '  %-22s %s\n' "teranode db size" "${db_size:-?}"
+  # utxoset: the UTXO store's own database (UTXO_STORE=utxoset only).
+  local utxo_size
+  utxo_size=$(psql_run -c "SELECT pg_size_pretty(pg_database_size('utxoset')) FROM pg_database WHERE datname='utxoset';" 2>/dev/null)
+  if [[ -n "$utxo_size" ]]; then
+    printf '  %-22s %s\n' "utxoset db size" "$utxo_size"
+  fi
   printf '  %-22s %s\n' "WAL dir size" "${wal_size:-?}"
   printf '  %-22s %s (%s active)\n' "connections" "${connections:-?}" "${active:-?}"
 }

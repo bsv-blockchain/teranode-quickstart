@@ -15,6 +15,8 @@
 4. On confirm, `lib/env_writer.sh` rewrites only the `TERANODE_VERSION=` line in `.env`.
 5. Prints next-step hint: run `./start.sh` to pull the new image and recreate the changed Teranode services. Data volumes persist; A node stopped in `IDLE` is moved to `CATCHINGBLOCKS` (`RUNNING` on v0.15.x) and promotes itself to `RUNNING` once caught up; a persisted `CATCHINGBLOCKS` or `RUNNING` state is resumed as-is.
 
+`update.sh` never changes the UTXO store. On a `.env` from before the store selector it records `UTXO_STORE=aerospike` and adds the `aerospike` compose profile (`./start.sh` does the same), and on a utxoset install it fills in any missing Postgres settings. It refuses to run, leaving `.env` unchanged, when `.env`'s store settings disagree with each other or with the data on disk (see [Switching UTXO store](#switching-utxo-store)).
+
 `update.sh` itself never touches Docker — it only bumps `.env`. This keeps the version pin and the rollout as separate steps; you can `--check` or pin a tag without touching the running stack.
 
 ## Admin API key
@@ -78,6 +80,40 @@ nothing writes underneath the rewind.
 
 The subcommand ships in v0.15.8 and later, so run it on the upgraded image, not
 the old one.
+
+## Switching UTXO store
+
+Quickstart runs either Aerospike or the PostgreSQL UTXO store (utxoset); see
+README "UTXO store: Aerospike or PostgreSQL". Switching between them is a
+**reseed, not a migration**: neither store can read the other's data, and
+nothing converts it. `./setup.sh`, `./start.sh` and `./update.sh` refuse to run
+one store against the other's data rather than switch silently.
+
+To switch:
+
+```bash
+./stop.sh
+./clean.sh                       # deletes this node's data: both UTXO stores and the blockchain DB
+./setup.sh --utxo-store utxoset  # or aerospike
+./seed.sh                        # fetch and import a snapshot (mainnet, testnet, teratestnet)
+./start.sh
+```
+
+`./start.sh` alone instead of `./seed.sh && ./start.sh` syncs from scratch,
+which takes far longer than a reseed on testnet and mainnet.
+
+What it costs:
+
+- **Mainnet:** about 600 GB of snapshot download (hours, depending on
+  bandwidth), then about 3 h of import into Postgres for utxoset. The seeder's
+  batching was tuned on Aerospike, so treat the Postgres import time as one
+  measured point, not a guarantee.
+- **Testnet and teratestnet:** the same steps with much smaller snapshots.
+- **Downtime** for the whole reseed: the node is off the network from
+  `./stop.sh` until it has caught up again after `./start.sh`.
+- **No rollback in place.** `./clean.sh` deletes the old store's data. Going
+  back is another reseed. If you need a fallback, back up the Docker volumes
+  first (they need room for both stores: about 2 TB on mainnet).
 
 ## Why `.env`?
 

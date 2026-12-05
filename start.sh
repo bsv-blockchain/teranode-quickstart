@@ -13,6 +13,23 @@ if [ ! -f .env ]; then
     exit 1
 fi
 
+# UTXO store: bring a .env from before the selector in line (Aerospike now
+# runs behind the `aerospike` compose profile), and refuse to start on a
+# store whose data isn't the data on disk. See lib/utxo_store.sh.
+source "${REPO_ROOT}/lib/utxo_store.sh"
+if ! ensure_utxo_store_env .env; then
+    echo_error "Fix the UTXO store settings in .env (or re-run ./setup.sh), then ./start.sh."
+    exit 1
+fi
+UTXO_STORE_SELECTED=$(detect_utxo_store .env)
+if ! check_store_matches_data "$UTXO_STORE_SELECTED"; then
+    echo_error "Not starting."
+    exit 1
+fi
+if [ "$UTXO_STORE_SELECTED" = "utxoset" ]; then
+    check_utxoset_connections .env
+fi
+
 set -a
 # shellcheck disable=SC1091
 source .env
@@ -51,6 +68,7 @@ if ! ensure_admin_api_key .env; then
 fi
 
 echo_info "Network: $NETWORK"
+echo_info "UTXO store: $(utxo_store_label "$UTXO_STORE_SELECTED")"
 [ -n "${COMPOSE_PROFILES:-}" ] && echo_info "Profiles: $COMPOSE_PROFILES"
 
 # Re-applied on every start: files arriving via a later git pull get the

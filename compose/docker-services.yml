@@ -8,42 +8,34 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-teranode_change_me}
       POSTGRES_DB: postgres
+      # utxoset: the entrypoint creates the utxoset database and the
+      # healthcheck waits for it. POSTGRES_SETTINGS (-c flags), MEM_LIMIT_POSTGRES
+      # and POSTGRES_SHM_SIZE are written by setup.sh for utxoset only; blank on
+      # an Aerospike install, which keeps postgres on its defaults. See
+      # lib/postgres_tuning.sh for each value.
+      UTXO_STORE: ${UTXO_STORE:-aerospike}
+      POSTGRES_SETTINGS: ${POSTGRES_SETTINGS:-}
+    mem_limit: ${MEM_LIMIT_POSTGRES:-0}
+    shm_size: ${POSTGRES_SHM_SIZE:-64m}
+    # The shutdown checkpoint writes every dirty shared buffer. Docker's 10 s
+    # default can SIGKILL postgres mid-checkpoint, and the next start then
+    # replays WAL (up to max_wal_size) before it accepts connections.
+    stop_grace_period: 120s
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-    entrypoint: ["/bin/bash", "-c"]
-    command: |
-      "
-      cat > /docker-entrypoint-initdb.d/init.sql <<'EOF'
-      CREATE ROLE teranode LOGIN
-        PASSWORD 'teranode'
-        SUPERUSER INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION;
-      GRANT teranode TO postgres;
-      CREATE DATABASE teranode
-        WITH OWNER = teranode
-        ENCODING = 'UTF8'
-        CONNECTION LIMIT = -1;
-      EOF
-      cat > /refresh-collation.sh <<'EOF'
-      #!/bin/bash
-      set -e
-      until pg_isready -U postgres > /dev/null 2>&1; do
-        sleep 1
-      done
-      psql -U postgres -d postgres -c 'ALTER DATABASE postgres REFRESH COLLATION VERSION;' 2>/dev/null || true
-      psql -U postgres -d teranode -c 'ALTER DATABASE teranode REFRESH COLLATION VERSION;' 2>/dev/null || true
-      EOF
-      chmod +x /refresh-collation.sh
-      /refresh-collation.sh &
-      exec /usr/local/bin/docker-entrypoint.sh postgres
-      "
+      - ../config/postgres-entrypoint.sh:/usr/local/bin/quickstart-entrypoint.sh:ro
+    entrypoint: ["/bin/bash", "/usr/local/bin/quickstart-entrypoint.sh"]
     restart: on-failure
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres && { [ \"$${UTXO_STORE}\" != utxoset ] || psql -U postgres -d utxoset -tAc 'SELECT 1' >/dev/null; }"]
       interval: 5s
       timeout: 5s
       retries: 5
+      # WAL replay after an unclean stop can take minutes with a large
+      # max_wal_size; failures in this window don't count.
+      start_period: 10m
 
   kafka-shared:
     container_name: kafka-shared
@@ -105,6 +97,10 @@ services:
       - aerospike-smd:/opt/aerospike/smd
     privileged: true
     hostname: aerospike
+    # Runs only when Aerospike is the selected UTXO store (UTXO_STORE=aerospike
+    # in .env). setup.sh and start.sh keep the profile in COMPOSE_PROFILES.
+    profiles:
+      - aerospike
 
   aerospike-exporter:
     image: aerospike/aerospike-prometheus-exporter:1.24.0
@@ -116,6 +112,25 @@ services:
       METRIC_LABELS: "type='quickstart',source='aerospike'"
     networks:
       - teranode-network
+    depends_on:
+      - aerospike
+    # Needs both Aerospike and monitoring. Compose profiles OR together, so
+    # this one has its own, which setup.sh and start.sh derive from the two.
+    profiles:
+      - aerospike-monitoring
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    container_name: postgres-exporter
+    environment:
+      # Role teranode is the one init.sql creates (password hardcoded upstream
+      # for the docker.m context, see .env.example).
+      DATA_SOURCE_NAME: "postgresql://teranode:teranode@postgres:5432/postgres?sslmode=disable"
+    networks:
+      - teranode-network
+    depends_on:
+      - postgres
+    restart: on-failure
     profiles:
       - monitoring
 

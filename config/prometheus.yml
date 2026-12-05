@@ -13,8 +13,15 @@ scrape_configs:
 
   - job_name: 'aerospike'
     static_configs:
-      # this is the target for the docker based Aerospike exporter
+      # this is the target for the docker based Aerospike exporter. It runs
+      # only on an Aerospike install; on utxoset this target shows as down.
       - targets: ['aerospike-exporter:10145']
       # if you have a dedicated aerospike cluster, you can add the aerospike cluster nodes here
       # see https://aerospike.com/docs/monitorstack/install/linux on how to install
       # - targets: ['172.x.x.x:9145', '10.x.x.x:9145']
+
+  - job_name: 'postgres'
+    static_configs:
+      # postgres-exporter (monitoring profile): the blockchain store, and the
+      # UTXO set too on a PostgreSQL UTXO store (utxoset) install.
+      - targets: ['postgres-exporter:9187']
