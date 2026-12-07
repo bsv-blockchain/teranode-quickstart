@@ -68,8 +68,9 @@ if [ "$MODE" = "all" ] || [ "$MODE" = "data" ]; then
     # in the project network, breaking the next `compose up` with
     # "endpoint with name X already exists in network".
     log "docker compose down -v (all profiles) ..."
+    # --timeout 0: the volumes are deleted next, so waiting for a clean flush is pointless.
     COMPOSE_PROFILES="seeding,p2p,legacy,monitoring,blockpersister" \
-        compose down -v --remove-orphans 2>/dev/null || true
+        compose down -v --remove-orphans --timeout 0 2>/dev/null || true
 
     # Belt-and-suspenders: force-remove any container still labelled for
     # this compose project (covers any profile we forgot to list).

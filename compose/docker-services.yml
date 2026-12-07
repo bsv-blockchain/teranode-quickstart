@@ -105,6 +105,8 @@ services:
       - aerospike-smd:/opt/aerospike/smd
     privileged: true
     hostname: aerospike
+    # Clean shutdown flushes write buffers (and, in the upcoming image, saves the index); SIGKILL after 10 s risks a full device scan on next start.
+    stop_grace_period: 10m
 
   aerospike-exporter:
     image: aerospike/aerospike-prometheus-exporter:1.24.0

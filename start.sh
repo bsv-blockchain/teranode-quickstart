@@ -58,7 +58,8 @@ echo_info "Network: $NETWORK"
 source "${REPO_ROOT}/lib/config_perms.sh"
 fix_config_perms "$REPO_ROOT"
 
-docker compose up -d
+# Explicit timeout: covers containers created before stop_grace_period was set (their stored StopTimeout is 10 s).
+docker compose up -d --timeout 600
 
 echo ""
 "${REPO_ROOT}/lib/fsm.sh" up || echo_warning "FSM transition failed — see above. Try ./status.sh and ./cli.sh setfsmstate --fsmstate CATCHINGBLOCKS (RUNNING on v0.15.x) manually."
