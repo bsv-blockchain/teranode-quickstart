@@ -101,11 +101,20 @@ services:
     extends:
       file: ./compose/docker-services.yml
       service: aerospike
+    profiles:
+      - aerospike
 
   aerospike-exporter:
     extends:
       file: ./compose/docker-services.yml
       service: aerospike-exporter
+    profiles:
+      - aerospike-monitoring
+
+  postgres-exporter:
+    extends:
+      file: ./compose/docker-services.yml
+      service: postgres-exporter
     profiles:
       - monitoring
 

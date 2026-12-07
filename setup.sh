@@ -1,16 +1,51 @@
 #!/bin/bash
 # Interactive first-time setup for Teranode Quickstart.
-# Picks network + mode, gathers credentials, and writes .env.
+# Picks network, UTXO store + mode, gathers credentials, and writes .env.
 
 set -eo pipefail
+
+USAGE=$(cat <<'EOF'
+Usage: ./setup.sh [flags]
+
+Interactive first-time setup: asks for the network, UTXO store, run mode and
+credentials, then writes .env (backing up an existing one to .env.bak).
+
+Flags:
+  --utxo-store <aerospike|utxoset>
+                  Choose the UTXO store without asking:
+                    aerospike  Aerospike (default)
+                    utxoset    PostgreSQL UTXO store (utxoset)
+                  On an install that already holds data, choosing the other
+                  store is refused: switching is a reseed (docs/UPDATING.md).
+  -h, --help      Show this help and exit
+EOF
+)
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_ROOT"
 
 source "${REPO_ROOT}/lib/colors.sh"
+source "${REPO_ROOT}/lib/utxo_store.sh"
 
 ENV_FILE="${REPO_ROOT}/.env"
 ENV_EXAMPLE="${REPO_ROOT}/.env.example"
+
+STORE=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --utxo-store)
+            [ $# -ge 2 ] || { echo_error "--utxo-store needs a value: aerospike or utxoset"; exit 2; }
+            STORE="$2"; shift ;;
+        --utxo-store=*) STORE="${1#*=}" ;;
+        -h|--help) echo "$USAGE"; exit 0 ;;
+        *) echo_error "Unknown flag: $1"; echo "$USAGE" >&2; exit 2 ;;
+    esac
+    shift
+done
+case "$STORE" in
+    ""|aerospike|utxoset) ;;
+    *) echo_error "--utxo-store must be aerospike or utxoset, not '$STORE'"; exit 2 ;;
+esac
 
 prompt() {
     local msg="$1"
@@ -88,6 +123,52 @@ if [ "$NETWORK" = "mainnet" ]; then
     echo ""
 fi
 
+# The store this install already uses, if any: re-running setup keeps it
+# unless asked otherwise, and refuses to switch an install that holds data.
+# An .env whose UTXO_STORE and utxostore disagree counts as custom.
+PREV_STORE=""
+if [ -f "$ENV_FILE" ] && ! PREV_STORE=$(detect_utxo_store "$ENV_FILE" 2>/dev/null); then
+    PREV_STORE=custom
+fi
+
+if [ -z "$STORE" ]; then
+    echo_cyan "UTXO store — where Teranode keeps the unspent outputs:"
+    echo "   Aerospike                        the default. Keeps its index in RAM; data on SSD."
+    echo "   PostgreSQL UTXO store (utxoset)  the UTXO set in its own database on the"
+    echo "                                    postgres container, next to the blockchain store."
+    echo "   Both need the same disk (see below). Switching later means a reseed."
+    LABEL_A="Aerospike"
+    LABEL_U="PostgreSQL UTXO store (utxoset)"
+    if [ "$PREV_STORE" = "utxoset" ]; then
+        STORE_CHOICE=$(pick_one "Which UTXO store?" "$LABEL_U" "$LABEL_A")
+    else
+        STORE_CHOICE=$(pick_one "Which UTXO store?" "$LABEL_A" "$LABEL_U")
+    fi
+    if [ "$STORE_CHOICE" = "$LABEL_U" ]; then STORE=utxoset; else STORE=aerospike; fi
+fi
+echo_info "UTXO store: $(utxo_store_label "$STORE")"
+
+if [ -n "$PREV_STORE" ] && [ "$PREV_STORE" != "$STORE" ] && install_has_data; then
+    echo ""
+    echo_error "This install already holds data, and its .env uses $(utxo_store_label "$PREV_STORE")."
+    explain_store_switch "$PREV_STORE" "$STORE"
+    echo_error "Nothing written."
+    exit 1
+fi
+if ! check_store_matches_data "$STORE"; then
+    echo_error "Nothing written."
+    exit 1
+fi
+
+if [ "$STORE" = "utxoset" ]; then
+    echo_info "  PostgreSQL gets about half of the Docker host's RAM (a memory cap, its buffers"
+    echo_info "  and page cache), tuned for this host by setup. The disk and RAM guidance below"
+    echo_info "  is the same as for Aerospike; mainnet's UTXO database is an estimated 1 TB."
+else
+    echo_info "  Aerospike holds its primary index in RAM and its records on SSD."
+fi
+echo ""
+
 echo_cyan "Run mode:"
 echo "   listen_only  — safe default, no public exposure"
 echo "   full         — requires public endpoints (asset URL + P2P advertise addr)"
@@ -106,15 +187,17 @@ echo_cyan "research. Costs significant disk (multiple TB on mainnet)."
 if yes_no "Enable archival mode?" N; then ARCHIVAL=true; else ARCHIVAL=false; fi
 echo ""
 
-echo_cyan "Monitoring stack: Grafana dashboards, Prometheus, Aerospike exporter, and"
-echo_cyan "the Kafka (Redpanda) console. Optional — handy for visibility while syncing"
-echo_cyan "and tuning, but not required to run a node. Adds ~4 containers and ~1GB RAM."
+echo_cyan "Monitoring stack: Grafana dashboards, Prometheus, Postgres and Aerospike"
+echo_cyan "exporters, and the Kafka (Redpanda) console. Optional — handy for visibility"
+echo_cyan "while syncing and tuning, but not required to run a node. Adds ~5 containers"
+echo_cyan "and ~1GB RAM."
 if yes_no "Enable monitoring stack?" Y; then MONITORING=true; else MONITORING=false; fi
 echo ""
 
 PROFILES="legacy,p2p"
 [ "$ARCHIVAL" = "true" ]   && PROFILES="${PROFILES},blockpersister"
 [ "$MONITORING" = "true" ] && PROFILES="${PROFILES},monitoring"
+PROFILES=$(profiles_for_store "$STORE" "$PROFILES")
 
 echo_info "Running system checks for $NETWORK..."
 if ! "${REPO_ROOT}/lib/check_requirements.sh" "$NETWORK" "$PROFILES"; then
@@ -179,6 +262,7 @@ HOST_IP=$(prompt "Host IP" "127.0.0.1")
 echo ""
 echo_green "Summary"
 echo "  Network:     $NETWORK"
+echo "  UTXO store:  $(utxo_store_label "$STORE")"
 echo "  Mode:        $MODE"
 echo "  Archival:    $ARCHIVAL"
 echo "  Monitoring:  $MONITORING"
@@ -227,6 +311,13 @@ else
 fi
 "${REPO_ROOT}/lib/env_writer.sh" "$ENV_FILE" pruner_block_trigger     "$PRUNER_TRIGGER"
 "${REPO_ROOT}/lib/env_writer.sh" "$ENV_FILE" POSTGRES_PASSWORD        "$(gen_secret)"
+"${REPO_ROOT}/lib/env_writer.sh" "$ENV_FILE" UTXO_STORE               "$STORE"
+if [ "$STORE" = "utxoset" ]; then
+    "${REPO_ROOT}/lib/env_writer.sh" "$ENV_FILE" utxostore            "$(utxoset_url)"
+    "${REPO_ROOT}/lib/env_writer.sh" "$ENV_FILE" USE_LOCAL_AEROSPIKE  "false"
+    # utxostore_skipTxBodyBelowCheckpoint stays at upstream's default (off):
+    # see README "PostgreSQL UTXO store (utxoset)".
+fi
 
 # Shared key every Teranode service needs to call Blockchain. Reuse the key
 # from the .env being replaced, so re-running setup does not rotate it.
@@ -249,6 +340,16 @@ echo ""
 echo_info "Writing per-service memory limits for a ${TOTAL_RAM_GB}GB host:"
 echo "$MEM_LIMITS" | sed 's/^/    /'
 write_mem_limits "$ENV_FILE" "$NETWORK" "$TOTAL_RAM_GB"
+
+if [ "$STORE" = "utxoset" ]; then
+    # Postgres memory cap, /dev/shm and -c settings for a UTXO-sized
+    # workload, scaled to the same RAM figure. See lib/postgres_tuning.sh.
+    source "${REPO_ROOT}/lib/postgres_tuning.sh"
+    echo ""
+    echo_info "Writing Postgres settings for the utxoset store:"
+    compute_postgres_settings "$NETWORK" "$TOTAL_RAM_GB" | sed 's/^/    /'
+    write_postgres_settings "$ENV_FILE" "$NETWORK" "$TOTAL_RAM_GB"
+fi
 
 source "${REPO_ROOT}/lib/config_perms.sh"
 fix_config_perms "$REPO_ROOT"
