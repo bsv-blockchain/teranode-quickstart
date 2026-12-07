@@ -30,7 +30,8 @@ echo_info "docker compose down (all profiles)..."
 # of which profile the last `up` used. Otherwise their containers leak
 # and leave phantom endpoints in the project network, breaking the next
 # `up` with "endpoint with name X already exists in network".
+# Explicit timeout: covers containers created before stop_grace_period was set (their stored StopTimeout is 10 s).
 COMPOSE_PROFILES="seeding,p2p,legacy,monitoring,blockpersister" \
-    docker compose down --remove-orphans
+    docker compose down --remove-orphans --timeout 600
 
 echo_success "Stack stopped. Data volumes preserved. Run ./clean.sh to wipe them."
