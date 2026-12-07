@@ -95,7 +95,6 @@ utxoset keeps the UTXO set in its own database, `utxoset`, next to the blockchai
 
 - `utxostore=utxoset://teranode:teranode@postgres:5432/utxoset?pool_max_conns=32`. Each Teranode process opens its own pool, so Postgres' `max_connections` is sized to match: 11 processes × 32, plus 60 for the blockchain store's pool and admin connections. `start.sh` warns if you raise one without the other.
 - `MEM_LIMIT_POSTGRES` (half of RAM, in the same `MEM_LIMIT_*` scheme as the Teranode services), `POSTGRES_SHM_SIZE`, and `POSTGRES_SETTINGS`: `shared_buffers`, `effective_cache_size`, `work_mem`, WAL and checkpoint settings and the rest, passed to Postgres as `-c` flags. [`lib/postgres_tuning.sh`](lib/postgres_tuning.sh) gives the reason for each value. Re-run `./setup.sh` after a RAM change, or edit `.env` and run `./start.sh`.
-- `utxostore_skipTxBodyBelowCheckpoint=true`, explained below.
 
 On an Aerospike install none of these are written and Postgres runs on its defaults, as before.
 
@@ -103,11 +102,7 @@ On an Aerospike install none of these are written and Postgres runs on its defau
 
 The `postgres-exporter` (monitoring profile) feeds Prometheus for both stores. `./pg-tune.sh` works as it does on Aerospike installs, and its `status` also shows the `utxoset` database's size.
 
-#### Old transactions and the asset API
-
-utxoset installs run with `utxostore_skipTxBodyBelowCheckpoint=true`. For transactions mined at or below the highest hardcoded checkpoint, the store keeps the coins but not the raw transaction. That removes most of an initial sync's write volume. Coins and spends are unaffected.
-
-What it costs: the asset API can't return those old transactions from the store. `GET /tx/:hash`, and `/utxos/:hash/json` for an old transaction, need either the archival profile (`blockpersister` in `COMPOSE_PROFILES`; `./setup.sh` asks) or an external source such as a block explorer. Nothing is backfilled: turning the setting off later only affects transactions written from then on, and the only way to get the skipped bodies into the store is to resync those heights.
+`utxostore_skipTxBodyBelowCheckpoint` stays at upstream's default, off. Turning it on would cut most of an initial sync's writes, but the setting stays off here until upstream confirms that validation never needs a transaction body the store skipped.
 
 ## Seeding
 

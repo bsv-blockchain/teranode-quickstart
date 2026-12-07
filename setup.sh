@@ -164,8 +164,6 @@ if [ "$STORE" = "utxoset" ]; then
     echo_info "  PostgreSQL gets about half of the Docker host's RAM (a memory cap, its buffers"
     echo_info "  and page cache), tuned for this host by setup. The disk and RAM guidance below"
     echo_info "  is the same as for Aerospike; mainnet's UTXO database is an estimated 1 TB."
-    echo_info "  Old transaction lookups in the asset API need the archival profile: see"
-    echo_info "  README \"PostgreSQL UTXO store (utxoset)\"."
 else
     echo_info "  Aerospike holds its primary index in RAM and its records on SSD."
 fi
@@ -317,11 +315,8 @@ fi
 if [ "$STORE" = "utxoset" ]; then
     "${REPO_ROOT}/lib/env_writer.sh" "$ENV_FILE" utxostore            "$(utxoset_url)"
     "${REPO_ROOT}/lib/env_writer.sh" "$ENV_FILE" USE_LOCAL_AEROSPIKE  "false"
-    # Skip the tx body for transactions mined at or below the highest
-    # hardcoded checkpoint: most of an initial sync's WAL. Old transactions
-    # then have no body in the store; see README "PostgreSQL UTXO store
-    # (utxoset)" for what that costs and how to get them back.
-    "${REPO_ROOT}/lib/env_writer.sh" "$ENV_FILE" utxostore_skipTxBodyBelowCheckpoint "true"
+    # utxostore_skipTxBodyBelowCheckpoint stays at upstream's default (off):
+    # see README "PostgreSQL UTXO store (utxoset)".
 fi
 
 # Shared key every Teranode service needs to call Blockchain. Reuse the key
