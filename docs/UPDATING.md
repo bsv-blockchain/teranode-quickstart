@@ -27,6 +27,10 @@ never replaces a value you already set. If you rotate the key, run `./start.sh`
 so every service restarts with the new value; a service left on the old key
 fails its readiness check.
 
+## Aerospike file descriptor limit
+
+The aerospike container's `nofile` limit went from 32768 to 65536. It takes effect on the next `docker compose up` of aerospike (`./start.sh` runs one), which recreates the container. That restarts Aerospike, so do it in a planned window.
+
 ## Upgrading from v0.16.0
 
 Read [Before you upgrade](https://github.com/bsv-blockchain/teranode/releases/tag/v0.16.1#before-you-upgrade)
