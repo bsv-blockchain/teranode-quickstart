@@ -95,6 +95,10 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
+    # Docker's default 10 s SIGKILLs Aerospike while it is still flushing its
+    # write buffers to disk, losing the writes still in them. `docker compose
+    # down`/`stop` and `docker stop` without -t all use this value.
+    stop_grace_period: 300s
     ulimits:
       nofile:
         soft: 32768
