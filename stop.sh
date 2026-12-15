@@ -25,12 +25,15 @@ else
 fi
 
 echo_info "docker compose down (all profiles)..."
+echo_info "This can take up to 5 minutes while Aerospike flushes its write buffers to disk."
 # Include all known profiles so services like `seeder`, `peer`, `legacy`,
 # `alert`, `monitoring`, `blockpersister`, `asset-cache` are taken down regardless
 # of which profile the last `up` used. Otherwise their containers leak
 # and leave phantom endpoints in the project network, breaking the next
 # `up` with "endpoint with name X already exists in network".
+# Explicit timeout: covers containers created before stop_grace_period was
+# set (their stored StopTimeout is 10 s).
 COMPOSE_PROFILES="seeding,p2p,legacy,alert,monitoring,blockpersister" \
-    docker compose down --remove-orphans
+    docker compose down --remove-orphans --timeout 300
 
 echo_success "Stack stopped. Data volumes preserved. Run ./clean.sh to wipe them."
