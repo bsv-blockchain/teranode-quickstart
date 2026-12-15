@@ -16,7 +16,7 @@ cd teranode-quickstart
 ./cli.sh getfsmstate      # teranode-cli for FSM / seeder / etc.
 ```
 
-To stop: `./stop.sh`. To tail logs: `./logs.sh blockchain`. To upgrade Teranode: `./update.sh`.
+To stop: `./stop.sh`. Run it before rebooting the host: Docker's packaged systemd unit sets no stop timeout, so systemd's 90 s default cuts Aerospike's 300 s shutdown short. To tail logs: `./logs.sh blockchain`. To upgrade Teranode: `./update.sh`.
 
 Read [docs/NETWORKS.md](docs/NETWORKS.md) before deciding which network to run.
 
