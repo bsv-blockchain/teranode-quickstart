@@ -2,6 +2,17 @@ x-teranode-base:
   &teranode-base
   image: ghcr.io/bsv-blockchain/teranode:${TERANODE_VERSION:-v0.16.1}
   init: true
+  # The file store's default concurrency (filestore_read_concurrency 768 +
+  # filestore_write_concurrency 256) needs a 1024+ open-file limit plus ~512
+  # descriptors for sockets, database pools and logs. Teranode raises its soft
+  # limit to the hard one at startup; with filestore_use_system_limits (default
+  # true) a hard limit too small for that budget makes it scale the concurrency
+  # down and log a warning. Pin the limit instead of inheriting whatever the
+  # Docker daemon's default is. Matches teranode's own compose.
+  ulimits:
+    nofile:
+      soft: 8192
+      hard: 65536
   networks:
     - teranode-network
   volumes:
