@@ -39,8 +39,8 @@ x-teranode-base:
 # stop_grace_period: on SIGTERM Teranode gives each internal service up to 30s
 # (service_manager_stopTimeout) to flush Kafka producers and drain batchers.
 # Compose's 10s default would SIGKILL it mid-flush. 60s matches teranode's own
-# compose (bsv-blockchain/teranode#1127). Not on seeder: it idles in `sleep`,
-# which ignores SIGTERM, so it would only make ./stop.sh wait longer.
+# compose (bsv-blockchain/teranode#1127). Not on seeder: it only idles in
+# `sleep` between `./cli.sh seeder` runs, with nothing to flush.
 
 services:
   blockchain:
