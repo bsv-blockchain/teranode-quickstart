@@ -13,12 +13,14 @@ Per-network values written by `setup.sh` into `.env`:
 
 Alert System (`alert` in `COMPOSE_PROFILES`, see README § Alert System):
 
-| Network     | Default | Alert topic                    | Settings                                   |
-|-------------|---------|--------------------------------|--------------------------------------------|
-| mainnet     | on      | `bitcoin_alert_system`         | Teranode built-in                          |
-| testnet     | on      | `bitcoin_alert_system_testnet` | `config/alert/testnet.env` (keys + protocol ID) |
-| teratestnet | off     | none published                 | —                                          |
-| regtest     | off     | none (local only)              | —                                          |
+| Network     | Default | Alert topic                    |
+|-------------|---------|--------------------------------|
+| mainnet     | on      | `bitcoin_alert_system`         |
+| testnet     | on      | `bitcoin_alert_system_testnet` |
+| teratestnet | off     | none published                 |
+| regtest     | off     | none (local only)              |
+
+Teranode selects the alert genesis keys and protocol ID by network.
 
 ## mainnet
 
@@ -34,7 +36,7 @@ Standard BSV testnet. Good for realistic integration testing.
 
 - 32 GB RAM recommended (16 GB minimum), 300 GB SSD, 8+ cores.
 - Distinct from **teratestnet** (below).
-- Alert System on by default, with the testnet alert keys and protocol ID from `config/alert/testnet.env`.
+- Alert System on by default; Teranode v0.16.1+ joins the testnet alert network with its own keys and protocol ID.
 
 ## teratestnet
 

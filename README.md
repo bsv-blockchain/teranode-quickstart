@@ -145,8 +145,6 @@ Two zones live in `.env`:
 - `minminingtxfee`, `blockmaxsize`, `excessiveblocksize` — per-network consensus knobs
 - `logLevel`, `p2p_dht_mode`, `p2p_health_check_enabled`
 
-Per-network Alert System settings (genesis keys, protocol ID) are not in `.env`: they are network facts, so they ship in `config/alert/<network>.env`, which only the `alert` service reads, ahead of `.env`. Set the same key in `.env` to override.
-
 `setup.sh` writes sensible defaults; edit any of these directly if you need to. There is no rename or translation layer — the key in `.env` is the same key Teranode reads. `SETTINGS_CONTEXT=docker.m` picks up upstream defaults from the image's built-in `settings.conf`; env vars override the keys you care about.
 
 ---
@@ -173,20 +171,20 @@ The `alert` service runs Teranode's Alert System (`teranode.run -alert=1`). It j
 
 Why it is on: the BSV Association's [SV Node v1.1.0 release notes](https://github.com/bitcoin-sv/bitcoin-sv/releases/tag/v1.1.0) state that node operators are required to run the Alert System, and that operators who don't risk being banned and/or having their blocks rejected by those who do. Under the [Network Access Rules](https://nar.bsvblockchain.org/frequently-asked-questions/faq-for-miners), mining nodes enforce the rules by implementing directives received through the Alert System. Those statements were written for SV Node; the alert network and its directives are the same for Teranode.
 
-| Network | Topic                          | Protocol ID                           | Genesis keys                |
-|---------|--------------------------------|---------------------------------------|-----------------------------|
-| mainnet | `bitcoin_alert_system`         | `/bitcoin/alert-system/1.0.0`         | Teranode built-in           |
-| testnet | `bitcoin_alert_system_testnet` | `/bitcoin-testnet/alert-system/0.0.1` | `config/alert/testnet.env`  |
+| Network | Topic                          | Protocol ID                           |
+|---------|--------------------------------|---------------------------------------|
+| mainnet | `bitcoin_alert_system`         | `/bitcoin/alert-system/1.0.0`         |
+| testnet | `bitcoin_alert_system_testnet` | `/bitcoin-testnet/alert-system/0.0.1` |
 
-Teranode ships the mainnet protocol ID and genesis keys for every network, so on testnet `config/alert/testnet.env` supplies the testnet values (from go-alert-system [`app/config/envs/testnet.json`](https://github.com/bsv-blockchain/go-alert-system/blob/v0.1.17/app/config/envs/testnet.json), the library Teranode embeds). Without them a testnet node cannot sync alert history from testnet peers or verify testnet alerts.
+Teranode picks the genesis keys, protocol ID and topic from `network`; nothing to configure. Testnet needs Teranode v0.16.1 or later: earlier releases used the mainnet keys and protocol ID on every network, so a testnet node could neither sync alert history from testnet peers nor verify testnet alerts. Leave `alert_genesis_keys`, `alert_protocol_id` and `alert_topic_name` unset unless you run a private alert network.
 
 **Network.** Alert peers are found through the public IPFS DHT in client mode: the service dials the IPFS bootstrap nodes, then looks up peers on the alert topic. Dialing private address ranges is blocked. This is the traffic `p2p_dht_mode=off` avoids for the P2P service, and the Alert System has no equivalent switch. On abuse-sensitive hosts (Hetzner, OVH) clear it with your provider, or drop `alert` from `COMPOSE_PROFILES`.
 
-The node is outbound-only. Port 9908 is not published, and no address is advertised. Outbound connections are enough to sync history and receive alerts. With no public address on its interfaces, go-alert-system would otherwise ask `https://ifconfig.me/ip` on every libp2p address lookup and leak a TLS connection per request: about 1,500 open sockets and 2-3 requests/s at steady state. Advertising that address only gives other alert nodes an unreachable entry to dial. `compose/docker-teranode.yml` therefore points `ifconfig.me` at `127.0.0.1` for the alert container (`extra_hosts`). To accept inbound alert peers instead, add `ports: ["9908:9908"]` to the `alert` service, open 9908/tcp, and remove the `extra_hosts` entry so the node can advertise its public IP. Keep the host port at 9908, and expect the connection leak back. `HOST_IP` does not cover this port.
+The node is outbound-only. Port 9908 is not published; outbound connections are enough to sync history and receive alerts. With no public address on its interfaces, the service looks up its public IP at `https://ifconfig.me/ip` (cached for 30 minutes) and stops advertising it once AutoNAT probes from IPFS peers report the node as unreachable. To accept inbound alert peers instead, add `ports: ["9908:9908"]` to the `alert` service and open 9908/tcp. Keep the host port at 9908. `HOST_IP` does not cover this port.
 
 Discovery needs at least one reachable alert peer on the topic. Most nodes on the topic are outbound-only like this one, so a node may sit at `Running peer discovery` until a reachable peer accepts it. The container stays healthy meanwhile, and the rest of the node is unaffected.
 
-**State.** Alert history lives in `alert.db` on the `teranode-data` volume (`/app/data/alert.db`); `./clean.sh --data-only` wipes it and the node resyncs from peers. The libp2p peer ID changes on every start: go-alert-system regenerates its key file each time. Because the node advertises no address, old IDs don't linger as dead entries in peer discovery. For a stable ID anyway, set `alert_p2p_private_key` in `.env` to 128 hex characters: the 64-byte Ed25519 private key (32-byte seed followed by the 32-byte public key). OpenSSL 1.1.1 or newer can make one; macOS's LibreSSL can't, so run it in the Teranode image there:
+**State.** Alert history lives in `alert.db` on the `teranode-data` volume (`/app/data/alert.db`); `./clean.sh --data-only` wipes it and the node resyncs from peers. The libp2p peer ID survives container restarts but changes whenever the container is recreated (`./stop.sh && ./start.sh`, an upgrade): the service keeps its generated key in the container's home directory, not on a volume. Because the node is not reachable, old IDs don't linger as dead entries in peer discovery. For a stable ID anyway, set `alert_p2p_private_key` in `.env` to 128 hex characters: the 64-byte Ed25519 private key (32-byte seed followed by the 32-byte public key). OpenSSL 1.1.1 or newer can make one; macOS's LibreSSL can't, so run it in the Teranode image there:
 
 ```bash
 docker run --rm --entrypoint sh "ghcr.io/bsv-blockchain/teranode:$(grep -m1 '^TERANODE_VERSION=' .env | cut -d= -f2)" -c \
@@ -310,7 +308,6 @@ teranode-quickstart/
 │   └── docker-services.yml        # postgres, kafka, aerospike, monitoring, asset-cache
 ├── config/
 │   ├── aerospike.conf
-│   ├── alert/<network>.env        # per-network Alert System settings
 │   ├── prometheus.yml / grafana_datasource.yaml / grafana_dashboards/
 │   ├── kafka-console-config.yml / protos/
 │   ├── asset-cache-nginx.conf
