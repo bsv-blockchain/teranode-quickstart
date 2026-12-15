@@ -175,6 +175,16 @@ After `start.sh` brings the stack up, `lib/reachability.sh` probes the declared 
 
 > **No tunnel helpers shipped.** This quickstart does not bundle ngrok or similar. Bring your own reverse proxy / public endpoint.
 
+## Security: CVE-2026-98432 (Multipath TCP)
+
+[CVE-2026-98432](https://ubuntu.com/security/CVE-2026-98432) is a use-after-free in the Linux kernel's IPv4 TCP handshake. Remote code execution was demonstrated against servers with a Multipath TCP (MPTCP) listener. Since Go 1.24, Go programs, Teranode included, open their Linux listen sockets as MPTCP by default.
+
+Every Teranode container therefore runs with `GODEBUG=multipathtcp=0` (set in `compose/docker-teranode.yml`), which makes Teranode listen on plain TCP. This is an interim mitigation, not a fix: the kernel bug is not limited to MPTCP, and the [Go security team](https://groups.google.com/g/golang-announce/c/PCoQcdxoScw) calls this setting a fragile mitigation. Containers share the host kernel, so the real fix is a patched host kernel; install it and reboot when your distribution ships one.
+
+Exposure is highest when `HOST_IP` publishes the asset (8090) and P2P (9905) ports beyond the host. The default `127.0.0.1` keeps them loopback-only.
+
+Existing installs pick the setting up with `git pull && ./start.sh`, which recreates the Teranode containers; `.env` needs no change. The compose value overrides any `GODEBUG` in `.env`; add other Go debug settings next to it in `compose/docker-teranode.yml`.
+
 ---
 
 ## Commands
@@ -187,7 +197,7 @@ After `start.sh` brings the stack up, `lib/reachability.sh` probes the declared 
 | `./update.sh`    | Check GitHub for a newer Teranode release; bump `.env`; pull; restart. See below. |
 | `./cli.sh …`     | Run `teranode-cli` inside the blockchain container (FSM state, seeder, admin). Ex: `./cli.sh getfsmstate` |
 | `./rpc.sh …`     | Call JSON-RPC at localhost:9292 (chain queries, TX submission). Ex: `./rpc.sh getblockcount` |
-| `./seed-fetch.sh`| Download the latest BSVA-hosted snapshot (auto-discovers the newest completed height, rsyncs UTXO files into `seed-cache/`, verifies sha256). Works for mainnet, testnet, and teratestnet. |
+| `./seed-fetch.sh`| Download the latest BSVA-hosted snapshot (auto-discovers the newest completed height, downloads the UTXO files and their `.sha256` sidecars into `seed-cache/`). Works for mainnet, testnet, and teratestnet. |
 | `./seed.sh`      | Seed UTXO state. Args: `<block-hash> <local-seed-dir>`. With no args, prompts to fetch a BSVA-hosted snapshot. |
 | `./status.sh`    | `docker compose ps` + FSM state + block count.              |
 | `./logs.sh [svc]`| Tail logs for a service or all services.                    |
@@ -278,7 +288,11 @@ The update flow:
 5. Prints the next step: run `./start.sh` to pull the new image if needed and recreate containers whose image tag changed.
 6. `update.sh` itself never touches Docker; rollout stays separate from changing the local version pin.
 
+Upgrading from v0.16.0: check the conflict WAL is empty before you run `./start.sh` on the new tag. See [docs/UPDATING.md](docs/UPDATING.md#upgrading-from-v0160).
+
 Upgrading from below v0.15.7 on testnet or teratestnet: if your node stopped advancing, see [docs/UPDATING.md](docs/UPDATING.md) for the `rewindblockchain` recovery path.
+
+Pulling a quickstart change that moves a support-service image (the asset cache moved to `nginx:1.30.8-alpine` for CVE-2026-123633, CVE-2026-123007 and CVE-2026-132779): `git pull`, then `./start.sh`. Compose pulls the new tag and recreates `asset-cache` on it; the cache volume carries over.
 
 Because the version pin lives only in `.env` (and `.env` is git-ignored), `git pull` on this repo will never conflict with your local version choice. The committed `.env.example` tracks the maintainer-recommended default for new installs.
 
@@ -399,7 +413,7 @@ The UTXO snapshots available at <https://bsva-teranode-seeds.s3.gra.io.cloud.ovh
 **For enhanced security:**
 - Create and maintain your own snapshots from genesis-validated nodes
 - Monitor synchronization status and network consensus alignment
-- The `.sha256` companions next to every snapshot file are checked automatically by `./seed-fetch.sh` — keep this verification step in any custom workflow
+- Since Teranode v0.16 the seeder verifies every snapshot file against its `.sha256` sidecar before importing. A mismatch aborts the seed; a missing sidecar only logs a warning and the file is imported unverified. `./seed-fetch.sh` refuses a download that lacks the sidecars; in a custom seed directory, keep the `.sha256` files next to the snapshot files
 
 **Validation**: Teranode automatically validates loaded snapshot data on startup, verifying block headers, chain integrity, and the UTXO set. The network consensus mechanism provides ongoing protection against invalid data.
 
