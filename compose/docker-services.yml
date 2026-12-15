@@ -99,10 +99,14 @@ services:
     # write buffers to disk, losing the writes still in them. `docker compose
     # down`/`stop` and `docker stop` without -t all use this value.
     stop_grace_period: 300s
+    # Keep nofile above proto-fd-max (config/aerospike.conf) plus asd's own
+    # ~2.5k descriptors (storage, fabric, logs), so Aerospike's connection cap
+    # trips first. If the OS limit trips first, asd can't open anything:
+    # every new connection fails and batch reads time out.
     ulimits:
       nofile:
-        soft: 32768
-        hard: 32768
+        soft: 65536
+        hard: 65536
     volumes:
       - ../config/aerospike.conf:/etc/aerospike.conf
       - aerospike-data:/opt/aerospike/data
