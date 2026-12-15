@@ -22,6 +22,7 @@ cd "$REPO_ROOT"
 
 source "${REPO_ROOT}/lib/colors.sh"
 source "${REPO_ROOT}/lib/github_release.sh"
+source "${REPO_ROOT}/lib/utxo_store.sh"
 
 if [ ! -f .env ]; then
     echo_error ".env not found. Run ./setup.sh first."
@@ -42,6 +43,19 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+# An update never changes the UTXO store. Refuse when .env's store settings
+# disagree with each other or with the data on disk: switching stores is a
+# reseed (docs/UPDATING.md, "Switching UTXO store"), not something to carry
+# out silently alongside a version bump.
+if ! UTXO_STORE_SELECTED=$(detect_utxo_store .env); then
+    echo_error ".env is unchanged. Fix the UTXO store settings (or re-run ./setup.sh), then re-run."
+    exit 1
+fi
+if ! check_store_matches_data "$UTXO_STORE_SELECTED"; then
+    echo_error ".env is unchanged."
+    exit 1
+fi
 
 set -a
 # shellcheck disable=SC1091
@@ -111,6 +125,16 @@ NETWORK="$(grep -E '^network=' .env | head -1 | cut -d= -f2 | tr -d '\r')"
 TOTAL_RAM_GB=$(detect_total_ram_gb)
 write_mem_limits .env "${NETWORK:-testnet}" "$TOTAL_RAM_GB" --only-missing
 echo_info "Ensured per-service MEM_LIMIT_* caps in .env (host: ${TOTAL_RAM_GB}GB; existing values untouched)."
+
+# Same store, made explicit: a .env from before the selector gets
+# UTXO_STORE and the aerospike compose profiles; a utxoset .env gets any
+# missing Postgres settings. Never switches the store.
+ensure_utxo_store_env .env
+if [ "$UTXO_STORE_SELECTED" = "utxoset" ]; then
+    source "${REPO_ROOT}/lib/postgres_tuning.sh"
+    write_postgres_settings .env "${NETWORK:-testnet}" "$TOTAL_RAM_GB" --only-missing
+    echo_info "Ensured Postgres settings for the utxoset store in .env (existing values untouched)."
+fi
 
 echo ""
 echo_info "Next: ./start.sh"

@@ -15,6 +15,11 @@
 # overcommit. Real-world services don't peak simultaneously; the point is
 # that no single service can starve Aerospike/Postgres/Kafka/OS.
 #
+# With the PostgreSQL UTXO store (utxoset) postgres holds the UTXO set and
+# takes the share Aerospike holds otherwise: MEM_LIMIT_POSTGRES, written with
+# its other settings by lib/postgres_tuning.sh. On an Aerospike install
+# postgres stays uncapped, as before.
+#
 # Sourceable library. Provides:
 #   detect_total_ram_gb                     -> echoes host RAM in GB
 #   compute_mem_limits <network> <total_gb> -> echoes MEM_LIMIT_<SVC>=<val> lines
