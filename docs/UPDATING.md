@@ -101,7 +101,7 @@ bumping the default `TERANODE_VERSION` in `.env.example`, check them against the
 new tag:
 
 ```bash
-tag=v0.16.0
+tag=v0.16.1
 for f in blockassembly.rules.yml blockassembly.rules_test.yml; do
   curl -fsSL "https://raw.githubusercontent.com/bsv-blockchain/teranode/$tag/deploy/docker/base/$f" \
     | cmp - "config/$f" && echo "$f: in sync"

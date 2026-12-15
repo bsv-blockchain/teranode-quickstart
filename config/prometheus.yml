@@ -4,7 +4,7 @@ global:
 
 # blockassembly.rules.yml (and its unit tests, blockassembly.rules_test.yml) are
 # byte-identical copies of deploy/docker/base/ in bsv-blockchain/teranode, as of
-# teranode v0.16.0. Change them there, then copy them here; never edit them in
+# teranode v0.16.1. Change them there, then copy them here; never edit them in
 # this repo. docs/UPDATING.md has the drift check to run on a version bump.
 rule_files:
   - 'blockassembly.rules.yml'
