@@ -86,6 +86,12 @@ fi
 MOUNT_DIR="$(cd "$SOURCE" && pwd)"
 echo_info "Using seed directory: $MOUNT_DIR"
 
+# The seeder starts aerospike: same check as start.sh.
+source "${REPO_ROOT}/lib/aerospike_upgrade.sh"
+if ! check_aerospike_upgrade "$REPO_ROOT"; then
+    exit 1
+fi
+
 echo_info "Starting seeder service + dependencies (aerospike, postgres, kafka) ..."
 SEED_DATA_PATH="$MOUNT_DIR" docker compose --profile seeding up -d seeder
 
