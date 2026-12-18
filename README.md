@@ -310,6 +310,7 @@ For remote RPC access: put an authenticated reverse proxy in front of 9292 on an
 - **`docker compose` fails with "services.blockchain refers to undefined volume teranode-data"** — you ran `docker compose` without this repo's root `docker-compose.yml`. Make sure you're in the repo root when invoking `start.sh`.
 - **FSM stuck in `IDLE`** — `./cli.sh setfsmstate --fsmstate CATCHINGBLOCKS` manually (`RUNNING` on v0.15.x, which has no `IDLE` → `CATCHINGBLOCKS` transition). `start.sh` does this once the blockchain container is healthy; rerun it if that step timed out. From `CATCHINGBLOCKS` the node moves to `RUNNING` on its own once catchup completes.
 - **Aerospike fails with "device full" / "out of space"** — UTXO has outgrown the 640 GB CE cap. See the Aerospike subsection in Prerequisites for capacity-expansion options.
+- **Aerospike restarts in a loop with "must scan the devices but has no live digest list"**, or `./start.sh` refuses to start it — see [Upgrading Aerospike to 8.1.2.0-5](docs/UPDATING.md#upgrading-aerospike-to-81205).
 - **Grafana shows "No data"** — Prometheus needs ~1 minute to scrape the first datapoints. If still empty, check `http://localhost:9090/targets`.
 - **Port X already in use** — another process holds the port. `lsof -i :X` to find it. Edit `HOST_IP` or remap in `docker-compose.yml`.
 - **Mainnet sync stuck** — check the [upstream release notes](https://github.com/bsv-blockchain/teranode/releases) for known issues; if nothing fits, open an issue at the upstream repo.

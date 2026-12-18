@@ -58,6 +58,14 @@ echo_info "Network: $NETWORK"
 source "${REPO_ROOT}/lib/config_perms.sh"
 fix_config_perms "$REPO_ROOT"
 
+# Aerospike 8.1.2.0-5 refuses to start on data an older image wrote unless a
+# digest list was exported first. Refuse here instead of letting compose start
+# it into a restart loop.
+source "${REPO_ROOT}/lib/aerospike_upgrade.sh"
+if ! check_aerospike_upgrade "$REPO_ROOT"; then
+    exit 1
+fi
+
 # Explicit timeout: covers containers created before stop_grace_period was
 # set (their stored StopTimeout is 10 s). The first ./start.sh after a git
 # pull recreates Aerospike and stops the old container with this.
