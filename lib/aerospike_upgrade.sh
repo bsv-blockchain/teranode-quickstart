@@ -46,9 +46,13 @@ aerospike_conf_sets_export() {
     grep -Eq "^[[:space:]]*live-digest-file[[:space:]]+${AEROSPIKE_DATA_DIR}/${AEROSPIKE_EXPORT_LIST}[[:space:]]*(#.*)?$" "$1"
 }
 
-# Storage lines of the conf (uncommented): "file <path>" and "device <path>".
+# Storage lines of the conf (uncommented): "file <path>" for each data file,
+# "device -" for each raw device line (with or without a shadow device). A
+# `file <path> {` logging stanza is not storage.
 aerospike_conf_storage() {
-    sed -nE 's/^[[:space:]]*(file|device)[[:space:]]+([^[:space:]{#]+)[[:space:]]*(#.*)?$/\1 \2/p' "$1"
+    sed -nE \
+        -e 's/^[[:space:]]*device[[:space:]].*$/device -/p' \
+        -e 's/^[[:space:]]*file[[:space:]]+([^[:space:]{#]+)[^{]*$/file \1/p' "$1"
 }
 
 _aerospike_upgrade_steps() {
@@ -126,6 +130,17 @@ check_aerospike_upgrade() {
             device) raw=1 ;;
         esac
     done < <(aerospike_conf_storage "$conf")
+
+    # The probe runs the target image. Pull it in the open first: a silent
+    # pull inside the probe looks like a hang, and its failure like an
+    # unreadable volume.
+    if ! docker image inspect "$target" >/dev/null 2>&1; then
+        echo_info "Pulling ${target} ..."
+        if ! (cd "$root" && docker compose pull aerospike); then
+            echo_error "Couldn't pull ${target}. Not starting Aerospike."
+            return 1
+        fi
+    fi
 
     rc=0
     listing="$(cd "$root" && docker compose run --rm --no-deps -T --entrypoint sh aerospike -c \
